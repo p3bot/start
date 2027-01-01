@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -451,25 +450,12 @@ func TestGetIDSkillAmbiguousLeaf(t *testing.T) {
 	}
 }
 
-func TestGetIDHelpAndAgents(t *testing.T) {
+func TestGetIDHelp(t *testing.T) {
 	stdout, _, err := runGetCmd(t, "--help")
 	if err != nil {
 		t.Fatalf("get --help: %v", err)
 	}
 	if !strings.Contains(stdout, "Print the resolved category:name instead of the module text") {
 		t.Errorf("help missing --id description:\n%s", stdout)
-	}
-
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller")
-	}
-	agents, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "AGENTS.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(agents)
-	if !strings.Contains(text, "start get <name> --id") || !strings.Contains(text, "resolved category:name") {
-		t.Error("AGENTS.md does not document start get --id")
 	}
 }

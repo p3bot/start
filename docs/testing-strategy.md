@@ -130,6 +130,8 @@ Registry substitution happens at two seams, never by mocking HTTP:
 - The resolver's `indexSource`: `newTestResolver` (offline), `newResolverWithIndex` (pre-loaded index), `newRecordingResolver` (records the live-vs-cache-gated decision).
 - The `registry.Client` interface via the per-command provider: `setupStartTestConfigWithRegistry(t, idx)` installs a `registryStub`, consumed through `captureStreams`/`captureJSON`.
 
+New registry-backed commands take their client from `getProvider(cmd)()`, which reads the provider on the command context, so they stay stubbable. Two production paths call `registry.NewClient()` directly: the resolver's `productionIndexSource`, because the resolver holds no `cmd`, and first-run auto-setup in `internal/orchestration`, which cannot import `cli`. Neither emits `--json`. Migrate them only if they need offline stubbing.
+
 Environment isolation is `isolateConfigEnv` (`internal/cli/start_test.go`): `t.TempDir()` plus `t.Setenv` of `HOME`, `XDG_CONFIG_HOME`, and `XDG_CACHE_HOME`, with a cleanup that chmods the read-only CUE module cache so the temp dir can be removed. `setupStartTestConfig(t)` layers a seeded `.start/` config on top. In-process tests override the environment with `t.Setenv`; `cmd.Env` is only for the e2e subprocess.
 
 `--json` output shapes are drift-guarded: structural assertions live in `internal/cli/schemas_drift_test.go` for local commands and `internal/cli/json_capture_test.go` for registry-backed ones; `doctor validate --json` is covered by the `registry`-tagged integration test.

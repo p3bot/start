@@ -39,8 +39,9 @@ and the live models.dev list stay CacheOnly: a models.dev download cannot
 delay launch, and a cold models cache passthroughs. A cold catalog with no
 network is still transient for join; retry, or run `start doctor`.
 `--refresh` on those commands (and on skill dest resolution) fetches
-Latest. First-run auto-setup and `start doctor` always use Latest. Display
-commands that never open agentdex (`library`, `search`, `list`) do not.
+Latest. First-run auto-setup and `start doctor` always use Latest. `library`
+and `search` never open agentdex. `list` opens it only when it has installed
+skills to check for presence.
 
 Launch `--agent` and `settings.default_agent` apply a finite leftover-name
 alias table after an exact installed-name check and before fallback:
@@ -161,7 +162,8 @@ index metadata retained, un-deduplicated and unfiltered; each surface layers its
 own matcher on top. Resolution, removal, and the config-inspection surfaces use
 the literal name-only matcher (`MatchByName`); `start search` and `start install`
 use a regex/tag matcher (`MatchSearch`) over the same candidates, matching names,
-descriptions, and tags. `start update` is the one surface not on the primitive:
+descriptions, and tags; they skip the merge below, so `search` keeps its local,
+global, and registry sections. `start update` is the one surface not on the primitive:
 it keeps its own installed inventory (`collectInstalledModules`, which carries
 version and config-file metadata the primitive does not) and matches a bare
 query by shared name or category substring. A `skills:` address uses the same
@@ -185,6 +187,38 @@ matches how the rest of `start` treats an unreachable registry (`install`,
 `update`, and `search` with no local match all report the same transient error).
 Scripts and pipes that must resolve a registry module should install it ahead of
 time.
+
+## Index caching and liveness
+
+The index version is cached for 24 hours. One decision (`decideCachedIndex` in
+`internal/cli/indexcache.go`) governs reuse: the cache must be fresh and must
+name the same module as the configured index path. Reuse makes no registry
+metadata request. Otherwise the latest version is resolved live and the cache is
+written, best effort.
+
+- Display commands (`start search`, `start library`, `start list --verbose`) are
+  always cache-gated. `start list` without `--verbose`, including with `--json`,
+  never reads the index.
+- Resolution surfaces (launch, `start task`, `start get`, `start describe`) go
+  live only when some identifier in the invocation has no installed match. It is
+  about to be auto-installed, so the whole invocation must see the latest index.
+  When every identifier has an installed match, any index read is cache-gated.
+- `start install`, `start update`, and `start doctor validate` always resolve
+  live, as does first-run auto-setup.
+
+For resolution surfaces the decision is made once, up front (`computeWantLive`),
+over the positional argument, `--agent` (or `settings.default_agent` when it is
+omitted), `--role`, and every `--context`. It reads each identifier through
+`interpretSurface`, the function resolution itself uses, so a locator, an empty
+value, or a `none`/`default` sentinel never forces a live resolve. The one
+exception is a role declared by a task, whose name is unknown until the task
+resolves: it gets its own check afterwards (`ensureTaskRoleLive`), which can force
+one live re-resolve.
+
+`--refresh` is the only user override. It forces a live resolve on the display
+commands, in every output mode, and on the resolution surfaces. It changes
+nothing about the index for commands that are already live. Its effect on the
+agent catalog is described under Where it applies.
 
 ## Installed-only surfaces
 
@@ -304,9 +338,11 @@ Prefix rules by surface:
 
 - Category-specific surfaces (`start task`, `--role`, `--context`, `--agent`):
   the prefix is optional. When present it must equal the surface's own category;
-  a mismatched prefix is an error (for example `roles:foo` passed to `start task`).
+  a mismatched prefix is a usage error (for example `roles:foo` passed to
+  `start task`).
 - Cross-category surfaces (`get`, `describe`): no prefix searches
   all library categories; a prefix narrows to the named category.
+- An unknown category is a usage error on every surface.
 
 A `skills:` query that misses as a prefix then tries the dest leaf: exact
 inventory key first, then keys whose last path segment equals the name
@@ -390,6 +426,19 @@ are installed. Nor is one whose `priority` is not a whole number of 1 or more;
 a project role wins over the home role regardless of install order. A role still
 carrying the retired `optional: true` is ignored by selection and flagged by
 `start doctor`.
+
+## `uses` references
+
+A module's optional `uses` list names the other modules its text fetches at
+runtime with `start get`. Each entry must be a fully-qualified `category:name`
+address. The field is informational: launch and resolution do not read it.
+
+`start doctor validate` checks every entry on agents, roles, contexts, and tasks.
+The category must be known, and the name must equal an index entry in that category
+under the exact whole-name rule `start get` uses. Declarations are read from a
+clone of the library repository, not from installed config. An invalid entry, or a
+module that does not build, is recorded as an issue on the declaring module and
+the walk continues. `uses` on a skill is not checked.
 
 ## Worked examples
 
